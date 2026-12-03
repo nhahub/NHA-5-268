@@ -1,0 +1,215 @@
+// All 42 DAX measures of the _Measures table in Superstore_Sales_Dashboard.pbix
+
+-- Total revenue of all order lines in the current filter context.
+Total Sales =
+SUM ( FactSales[Sales] )
+
+-- Total profit after discounts and costs.
+Total Profit =
+SUM ( FactSales[Profit] )
+
+-- Profit as a share of sales. Shows how much of every dollar sold is kept as profit.
+Profit Margin % =
+DIVIDE ( [Total Profit], [Total Sales] )
+
+-- Number of distinct orders (one order can have several product lines).
+Total Orders =
+DISTINCTCOUNT ( FactSales[Order ID] )
+
+-- Number of distinct customers who placed at least one order.
+Total Customers =
+DISTINCTCOUNT ( FactSales[Customer ID] )
+
+-- Units sold.
+Total Quantity =
+SUM ( FactSales[Quantity] )
+
+-- Number of order lines (rows) in the fact table.
+Order Lines =
+COUNTROWS ( FactSales )
+
+-- Average revenue per order.
+Avg Order Value =
+DIVIDE ( [Total Sales], [Total Orders] )
+
+-- Average profit per order.
+Profit per Order =
+DIVIDE ( [Total Profit], [Total Orders] )
+
+-- Average discount rate across order lines.
+Avg Discount % =
+AVERAGE ( FactSales[Discount] )
+
+-- Sales in the same period of the previous year.
+Sales LY =
+CALCULATE ( [Total Sales], SAMEPERIODLASTYEAR ( DimDate[Date] ) )
+
+-- Sales growth versus the same period last year. When several years are selected it shows the latest year vs the year before.
+Sales YoY % =
+VAR Growth = IF ( NOT ISBLANK ( [Sales LY] ), DIVIDE ( [Total Sales] - [Sales LY], [Sales LY] ) )
+VAR LatestYear = MAX ( DimDate[Year] )
+RETURN
+    IF (
+        HASONEVALUE ( DimDate[Year] ),
+        Growth,
+        CALCULATE ( IF ( NOT ISBLANK ( [Sales LY] ), DIVIDE ( [Total Sales] - [Sales LY], [Sales LY] ) ), DimDate[Year] = LatestYear )
+    )
+
+-- Profit in the same period of the previous year.
+Profit LY =
+CALCULATE ( [Total Profit], SAMEPERIODLASTYEAR ( DimDate[Date] ) )
+
+-- Profit growth versus the same period last year. When several years are selected it shows the latest year vs the year before.
+Profit YoY % =
+VAR Growth = IF ( NOT ISBLANK ( [Profit LY] ), DIVIDE ( [Total Profit] - [Profit LY], [Profit LY] ) )
+VAR LatestYear = MAX ( DimDate[Year] )
+RETURN
+    IF (
+        HASONEVALUE ( DimDate[Year] ),
+        Growth,
+        CALCULATE ( IF ( NOT ISBLANK ( [Profit LY] ), DIVIDE ( [Total Profit] - [Profit LY], [Profit LY] ) ), DimDate[Year] = LatestYear )
+    )
+
+-- Orders in the same period of the previous year.
+Orders LY =
+CALCULATE ( [Total Orders], SAMEPERIODLASTYEAR ( DimDate[Date] ) )
+
+-- Order growth versus the same period last year. When several years are selected it shows the latest year vs the year before.
+Orders YoY % =
+VAR Growth = IF ( NOT ISBLANK ( [Orders LY] ), DIVIDE ( [Total Orders] - [Orders LY], [Orders LY] ) )
+VAR LatestYear = MAX ( DimDate[Year] )
+RETURN
+    IF (
+        HASONEVALUE ( DimDate[Year] ),
+        Growth,
+        CALCULATE ( IF ( NOT ISBLANK ( [Orders LY] ), DIVIDE ( [Total Orders] - [Orders LY], [Orders LY] ) ), DimDate[Year] = LatestYear )
+    )
+
+-- Active customers in the same period of the previous year.
+Customers LY =
+CALCULATE ( [Total Customers], SAMEPERIODLASTYEAR ( DimDate[Date] ) )
+
+-- Profit margin in the same period of the previous year.
+Margin LY =
+CALCULATE ( [Profit Margin %], SAMEPERIODLASTYEAR ( DimDate[Date] ) )
+
+-- Cumulative sales from 1 January to the current date in context.
+Sales YTD =
+TOTALYTD ( [Total Sales], DimDate[Date] )
+
+-- Cumulative profit from 1 January to the current date in context.
+Profit YTD =
+TOTALYTD ( [Total Profit], DimDate[Date] )
+
+-- Customers whose first-ever order falls inside the selected period (all selected years together).
+New Customers (in period) =
+VAR PeriodStart = MIN ( DimDate[Date] )
+VAR PeriodEnd = MAX ( DimDate[Date] )
+VAR CustomersInPeriod = VALUES ( FactSales[Customer ID] )
+VAR FirstOrders =
+    ADDCOLUMNS (
+        CustomersInPeriod,
+        "@FirstOrder", CALCULATE ( MIN ( FactSales[Order Date] ), REMOVEFILTERS ( DimDate ) )
+    )
+RETURN
+    COUNTROWS ( FILTER ( FirstOrders, [@FirstOrder] >= PeriodStart && [@FirstOrder] <= PeriodEnd ) ) + 0
+
+-- New customers in the selected year. When several years are selected it shows the latest year.
+New Customers =
+VAR LatestYear = MAX ( DimDate[Year] )
+RETURN
+    IF (
+        HASONEVALUE ( DimDate[Year] ),
+        [New Customers (in period)],
+        CALCULATE ( [New Customers (in period)], DimDate[Year] = LatestYear )
+    )
+
+-- Active customers who had already ordered before the selected year. Several years selected: latest year.
+Returning Customers =
+VAR LatestYear = MAX ( DimDate[Year] )
+RETURN
+    IF (
+        HASONEVALUE ( DimDate[Year] ),
+        [Total Customers] - [New Customers (in period)],
+        CALCULATE ( [Total Customers] - [New Customers (in period)], DimDate[Year] = LatestYear )
+    )
+
+-- Share of active customers that are returning customers (retention). Several years selected: latest year.
+Returning Customer % =
+VAR LatestYear = MAX ( DimDate[Year] )
+VAR Active =
+    IF ( HASONEVALUE ( DimDate[Year] ), [Total Customers], CALCULATE ( [Total Customers], DimDate[Year] = LatestYear ) )
+RETURN
+    DIVIDE ( [Returning Customers], Active )
+
+-- Average number of orders per active customer.
+Orders per Customer =
+DIVIDE ( [Total Orders], [Total Customers] )
+
+-- Number of order lines sold at a loss.
+Loss Lines =
+CALCULATE ( COUNTROWS ( FactSales ), FactSales[Profit] < 0 )
+
+-- Share of order lines sold at a loss.
+Loss Lines % =
+DIVIDE ( [Loss Lines], [Order Lines] )
+
+-- Total money lost on loss-making order lines.
+Loss Amount =
+CALCULATE ( SUM ( FactSales[Profit] ), FactSales[Profit] < 0 )
+
+-- Net profit of lines discounted above 20%. Negative means these discounts destroy profit.
+Profit Lost to Deep Discounts =
+CALCULATE ( [Total Profit], FactSales[Discount] > 0.2 )
+
+-- Share of order lines with a discount above 20%.
+Deep Discount Lines % =
+DIVIDE ( CALCULATE ( [Order Lines], FactSales[Discount] > 0.2 ), [Order Lines] )
+
+-- Average days between order date and ship date.
+Avg Ship Days =
+AVERAGE ( FactSales[Ship Days] )
+
+-- Target profit margin set by the team (15%).
+Target Margin % =
+0.15
+
+-- Target year-over-year sales growth (10%).
+Target Sales Growth % =
+0.10
+
+-- Maximum accepted share of loss-making order lines (10%).
+Max Loss Lines % =
+0.10
+
+-- Maximum average days to ship (4 days).
+Target Ship Days =
+4
+
+-- Difference between actual margin and the 15% target, in percentage points.
+Margin Gap (pts) =
+[Profit Margin %] - [Target Margin %]
+
+-- Text status of profit margin versus target.
+Margin Status =
+IF ( ISBLANK ( [Total Sales] ), BLANK (), IF ( [Profit Margin %] >= [Target Margin %], "On target", "Below target" ) )
+
+-- Text status of sales growth versus target.
+Sales Growth Status =
+IF ( ISBLANK ( [Sales YoY %] ), BLANK (), IF ( [Sales YoY %] >= [Target Sales Growth %], "On target", "Below target" ) )
+
+-- Text status of loss-making lines versus the 10% limit.
+Loss Lines Status =
+IF ( ISBLANK ( [Order Lines] ), BLANK (), IF ( [Loss Lines %] <= [Max Loss Lines %], "On target", "Above limit" ) )
+
+-- Bar color: red for losses, blue for profit.
+Profit Color =
+IF ( [Total Profit] < 0, "#DC3C3D", "#257DE0" )
+
+-- Bar color: red below zero, orange below target, blue on target.
+Margin Color =
+IF ( [Profit Margin %] < 0, "#DC3C3D", IF ( [Profit Margin %] < [Target Margin %], "#F47230", "#257DE0" ) )
+
+-- Green when margin meets target, red otherwise.
+Status Color =
+IF ( [Profit Margin %] >= [Target Margin %], "#0AAC23", "#DC3C3D" )
